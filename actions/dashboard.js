@@ -5,10 +5,10 @@ import { auth } from "@clerk/nextjs/server"
 import { GoogleGenAI } from "@google/genai";
 import { db } from "@/lib/prisma";
 
-const genAI = new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY})
+const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
 
 export const generateAIInsights = async (industry) => {
-   const prompt = `
+    const prompt = `
           Analyze the current state of the ${industry} industry and provide insights in ONLY the following JSON format without any additional notes or explanations:
           {
             "salaryRanges": [
@@ -27,14 +27,14 @@ export const generateAIInsights = async (industry) => {
           Growth rate should be a percentage.
           Include at least 5 skills and trends.
         `;
-        
-        const response=await genAI.models.generateContent({
-            model:"gemini-3.1-flash-lite",
-            contents:prompt
-        })
-        const text=response.text
-        const cleanedText=text.replace(/```(?:json)?\n?/g,"").trim()
-        return JSON.parse(cleanedText)
+
+    const response = await genAI.models.generateContent({
+        model: "gemini-3.1-flash-lite",
+        contents: prompt
+    })
+    const text = response.text
+    const cleanedText = text.replace(/```(?:json)?\n?/g, "").trim()
+    return JSON.parse(cleanedText)
 }
 
 export async function getIndustryInsights() {
@@ -43,16 +43,24 @@ export async function getIndustryInsights() {
 
     const user = await CheckUser()
     if (!user) throw new Error("User Not Found")
+    if (!user.industry) throw new Error("Complete onboarding before generating industry insights")
 
     if (!user.industryInsights) {
         const insights = await generateAIInsights(user.industry)
-        const industryInsight = await db.industryInsight.create({
-            data: {
+        const industryInsight = await db.industryInsight.upsert({
+            where: {
+                industry: user.industry,
+            },
+            update: {
+                ...insights,
+                nextUpdated: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            },
+            create: {
                 industry: user.industry,
                 ...insights,
-                nextUpdated: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-            }
-        })
+                nextUpdated: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            },
+        });
         return industryInsight;
     }
     return user.industryInsights;

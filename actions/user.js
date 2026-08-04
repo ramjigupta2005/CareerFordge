@@ -12,28 +12,37 @@ export async function updateUser(data) {
 
     const user = await CheckUser()
     if (!user) throw new Error("User Not Found")
+    if (!data?.industry) throw new Error("Industry is required")
 
     try {
+        const existingIndustryInsight = await db.industryInsight.findUnique({
+            where: { industry: data.industry },
+        })
+        const insights = existingIndustryInsight
+            ? null
+            : await generateAIInsights(data.industry)
+
         const result = await db.$transaction(
             async (tx) => {
-                //find if industry exists
-                let industryInsight = await tx.industryInsight.findUnique({
-                    where: {
-                        industry: data.industry,
-                    }
-                })
-
-                if (!industryInsight) {
-                    const insights = await generateAIInsights(data.industry)
-                    industryInsight = await db.industryInsight.create({
-                        data: {
+                const industryInsight = insights
+                    ? await tx.industryInsight.upsert({
+                        where: {
+                            industry: data.industry,
+                        },
+                        update: {
+                            ...insights,
+                            nextUpdated: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                        },
+                        create: {
                             industry: data.industry,
                             ...insights,
-                            nextUpdated: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-                        }
+                            nextUpdated: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+                        },
                     })
-                }
-                //update the user
+                    : await tx.industryInsight.findUniqueOrThrow({
+                        where: { industry: data.industry },
+                    })
+
                 const updatedUser = await tx.user.update({
                     where: {
                         id: user.id,
@@ -47,7 +56,7 @@ export async function updateUser(data) {
                 });
 
                 return { user: updatedUser, industryInsight }
-            }, { timeout: 10000 }               //default :5000
+            }
         )
         return { success: true, ...result }
 

@@ -14,6 +14,7 @@ import { Loader2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import React, { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
+import { toast } from 'sonner'
 import { number } from 'zod'
 
 const OnBoardingForm = ({ industries }) => {
