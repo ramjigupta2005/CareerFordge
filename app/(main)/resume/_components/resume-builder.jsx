@@ -1,6 +1,6 @@
 "use client"
 import React, { useEffect, useState } from 'react'
-import { Save, Download, X } from "lucide-react";
+import { Save, Download, X, Edit, Monitor, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Controller, useForm } from 'react-hook-form';
@@ -11,10 +11,23 @@ import useFetch from '@/hooks/use-fetch';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import EntryForm from './entry-form';
+import { entriesToMarkdown } from '@/app/lib/helper';
+import MDEditor from "@uiw/react-md-editor";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeRaw from "rehype-raw";
+import { boolean } from 'zod';
+import { useUser } from '@clerk/nextjs';
+import { toast } from 'sonner';
 
 const ResumeBuilder = ({ initialContent }) => {
 
     const [activeTab, setActiveTab] = useState("edit")
+    const [resumeMode, setResumeMode] = useState("preview")
+    const [previewContent, setPreviewContent] = useState(initialContent)
+    const [isGenerating, setIsGenerating] = useState(false)
+
+    const { user } = useUser()
 
     const {
         control,
@@ -45,9 +58,85 @@ const ResumeBuilder = ({ initialContent }) => {
     useEffect(() => {
         if (initialContent) setActiveTab('preview')
     }, [initialContent])
+    const getContactMarkdown = () => {
+        const { contactInfo } = formValues;
+        const parts = []
+        if (contactInfo.email) parts.push(`✉️${contactInfo.email}`)
+        if (contactInfo.mobile) parts.push(`📱${contactInfo.mobile}`)
+        if (contactInfo.linkedin) parts.push(`💼[LinkedIn](${contactInfo.linkedin})`)
+        if (contactInfo.twitter) parts.push(`🐦[Twitter](${contactInfo.twitter})`)
 
-    const onSubmit = async () => {
+        return parts.length > 0
+            ? `<h1 align="center">${user.fullName}</h1>
+                <p align="center">
+                ${parts.join(" | ")}
+                </p>`
+            : "";
+    }
 
+    useEffect(() => {
+        if (activeTab === "edit") {
+            const newContent = getCombinedContent();
+            setPreviewContent(newContent ? newContent : initialContent);
+        }
+    }, [formValues, activeTab]);
+
+    const getCombinedContent = () => {
+        const { summary, skills, experience, education, projects } = formValues;
+
+        return [
+            getContactMarkdown(),
+            summary && `## Professional Summary\n\n${summary}`,
+            skills && `## Skills\n\n${skills}`,
+            entriesToMarkdown(experience, "Work Experience"),
+            entriesToMarkdown(education, "Education"),
+            entriesToMarkdown(projects, "Projects"),
+        ].filter(Boolean).join("\n\n")
+    }
+
+    useEffect(() => {
+        if (saveResult && !isSaving) {
+            toast.success("Resume saved successfully!");
+        }
+
+        if (saveError) {
+            toast.error(saveError.message || "Failed to save resume");
+        }
+    }, [saveResult, saveError, isSaving]);
+
+    const onSubmit = async (data) => {
+        try {
+            await saveResumeFn(previewContent)
+        } catch (error) {
+            console.error("Save Error: ", error);
+
+        }
+
+    }
+
+    const generatePDF = async () => {
+        setIsGenerating(true)
+
+        try {
+            const element = document.getElementById("resume-pdf")
+
+            const { default: html2pdf } = await import("html2pdf.js");
+
+            const opt = {
+                margin: [15, 15],
+                filename: "resume.pdf",
+                image: { type: "jpeg", quality: 0.98 },
+                html2canvas: { scale: 2 },
+                jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+            }
+            await html2pdf().set(opt).from(element).save()
+
+        } catch (error) {
+            console.error("PDF Generation Error: ", error);
+
+        } finally {
+            setIsGenerating(false)
+        }
     }
 
     return (
@@ -58,14 +147,41 @@ const ResumeBuilder = ({ initialContent }) => {
                 </h1>
 
                 <div className="flex gap-2">
-                    <Button variant="destructive">
-                        <Save className="h-4 w-4 mr-2" />
-                        Save
+                    <Button
+                        variant="destructive"
+                        onClick={onSubmit}
+                        disabled={isSaving}
+                    >
+                        {
+                            isSaving ? (
+                                <>
+                                    <Loader2 className='h-4 w-4 animate-spin' />
+                                    Saving...
+                                </>
+                            ) : (
+                                <>
+                                    <Save className="h-4 w-4 mr-2" />
+                                    Save
+                                </>
+                            )
+                        }
+
                     </Button>
 
-                    <Button>
-                        <Download className="h-4 w-4 mr-2" />
-                        Download PDF
+                    <Button onClick={generatePDF} disabled={isGenerating}>
+                        {
+                            isGenerating ? (
+                                <>
+                                    <Loader2 className='h-4 w-4 animate-spin' />
+                                    Generating PDF...
+                                </>
+                            ) : (
+                                <>
+                                    <Download className="h-4 w-4 mr-2" />
+                                    Download PDF
+                                </>
+                            )
+                        }
                     </Button>
                 </div>
             </div>
@@ -76,7 +192,7 @@ const ResumeBuilder = ({ initialContent }) => {
                     <TabsTrigger value="preview">Markdown</TabsTrigger>
                 </TabsList>
                 <TabsContent value="edit">
-                    <form className='space-y-8' onSubmit={handleSubmit(onSubmit)}>
+                    <form className='space-y-8'>
                         <div className='space-y-4'>
                             <h3 className="text-lg font-medium">Contact Information</h3>
                             <div className='grid grid-cols-1 md:grid-cols-2 gap-4 p-4 border rounded-lg bg-muted/50'>
@@ -130,7 +246,7 @@ const ResumeBuilder = ({ initialContent }) => {
                                 <div className='space-y-2'>
                                     <label className="text-sm font-medium">Twitter/X Profile</label>
                                     <Input
-                                        {...register("contactInfo.email")}
+                                        {...register("contactInfo.twitter")}
                                         type="url"
                                         placeholder="http://twitter.com/your-handle"
                                     />
@@ -196,7 +312,7 @@ const ResumeBuilder = ({ initialContent }) => {
                                 name="experience"
                                 control={control}
                                 render={({ field }) => (
-                                     <EntryForm
+                                    <EntryForm
                                         type="Experience"
                                         entries={field.value}
                                         onChange={field.onChange}
@@ -240,7 +356,7 @@ const ResumeBuilder = ({ initialContent }) => {
                                 name="projects"
                                 control={control}
                                 render={({ field }) => (
-                                     <EntryForm
+                                    <EntryForm
                                         type="Project"
                                         entries={field.value}
                                         onChange={field.onChange}
@@ -257,9 +373,56 @@ const ResumeBuilder = ({ initialContent }) => {
 
                     </form>
                 </TabsContent>
-                <TabsContent value="preview">Change your password here.</TabsContent>
+                <TabsContent value="preview">
+                    <Button
+                        variant='link'
+                        type='button'
+                        className='mb-2'
+                        onClick={() => setResumeMode(resumeMode === "preview" ? "edit" : "preview")}
+                    >
+                        {
+                            resumeMode === "preview" ? (
+                                <>
+                                    <Edit className='h-4 w-4' />
+                                    Edit Resume</>
+                            ) : (
+                                <>
+                                    <Monitor className='h-4 w-4' />
+                                    Show Preview
+                                </>
+                            )
+                        }
+
+                    </Button>{resumeMode !== "preview" && (
+                        <div className="flex p-3 gap-2 items-center border-2 border-yellow-600 text-yellow-600 rounded mb-2">
+                            <AlertTriangle className="h-5 w-5" />
+                            <span className="text-sm">
+                                You will lose edited markdown if you update the form data.
+                            </span>
+                        </div>
+                    )}
+                    <div className='border rounded-lg'>
+                        <MDEditor value={previewContent} onChange={setPreviewContent} height={800} preview={resumeMode} />
+                    </div>
+                    <div className="hidden">
+                        <div
+                            id="resume-pdf"
+                            data-color-mode="light"
+                            style={{
+                                background: "#ffffff",
+                                color: "#000000",
+                                padding: "20px",
+                            }}
+                        >
+                            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
+                                {previewContent}
+                            </ReactMarkdown>
+                        </div>
+                    </div>
+
+                </TabsContent>
             </Tabs>
-        </div>
+        </div >
     )
 }
 
