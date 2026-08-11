@@ -15,11 +15,12 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <ClerkProvider appearance={{
-      theme:"dark"
-    }}>
-      <html lang="en" suppressHydrationWarning className={`${inter.className}`}>
-        <body className="min-h-full flex flex-col">
+
+    <html lang="en" suppressHydrationWarning className={`${inter.className}`}>
+      <body className="min-h-full flex flex-col">
+        <ClerkProvider appearance={{
+          theme: "dark"
+        }}>
           <ThemeProvider
             attribute="class"
             defaultTheme="dark"
@@ -27,7 +28,7 @@ export default function RootLayout({ children }) {
             disableTransitionOnChange
           >
             {/* header */}
-            <Header/>
+            <Header />
             <main className="min-h-screen">{children}</main>
             <Toaster richColors />
             {/* footer */}
@@ -37,9 +38,9 @@ export default function RootLayout({ children }) {
               </div>
             </footer>
           </ThemeProvider>
-        </body>
-      </html>
-    </ClerkProvider>
+        </ClerkProvider>
+      </body>
+    </html>
 
   );
 }

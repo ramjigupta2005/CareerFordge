@@ -1,0 +1,118 @@
+"use server"
+
+import { coverLetterSchema } from "@/app/lib/schema"
+import { CheckUser } from "@/lib/checkUser"
+import { db } from "@/lib/prisma"
+import { auth } from "@clerk/nextjs/server"
+import { GoogleGenAI } from "@google/genai"
+
+const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+
+export async function generateCoverLetter(data) {
+    const { userId } = await auth()
+    if (!userId) throw new Error("Unauthorised")
+
+    const user = await CheckUser()
+    if (!user) throw new Error("User Not Found")
+
+
+    const prompt = `
+Write a professional cover letter for a ${data.jobTitle} position at ${data.companyName}.
+
+About the candidate:
+- Industry: ${user.industry}
+- Years of Experience: ${user.experience}
+- Skills: ${user.skills?.join(", ")}
+- Professional Background: ${user.bio}
+
+Job Description:
+${data.jobDescription}
+
+Requirements:
+1. Use a professional, enthusiastic tone
+2. Highlight relevant skills and experience
+3. Show understanding of the company's needs
+4. Keep it concise (max 400 words)
+5. Use proper business letter formatting in markdown
+6. Include specific examples of achievements
+7. Relate candidate's background to job requirements
+
+Format the letter in markdown.
+`;
+
+
+    try {
+        const response = await genAI.models.generateContent({
+            model: "gemini-3.1-flash-lite",
+            contents: prompt
+        })
+        const content = response.text.trim();
+
+        const coverLetter = await db.coverLetter.create({
+            data: {
+                content,
+                jobDescription: data.jobDescription,
+                companyName: data.companyName,
+                jobTitle: data.jobTitle,
+                userId: user.id,
+            }
+        })
+
+        return coverLetter;
+
+    } catch (error) {
+        console.error("Error Generating Cover letter: ", error.message);
+        throw new Error("Failed to generate Cover Letter")
+
+    }
+}
+
+
+export async function getCoverLetters() {
+    const { userId } = await auth()
+    if (!userId) throw new Error("Unauthorised")
+
+    const user = await CheckUser()
+    if (!user) throw new Error("User Not Found")
+
+    return await db.coverLetter.findMany({
+        where: {
+            userId: user.id,
+        },
+        orderBy: {
+            createdAt: 'desc'
+        }
+    })
+}
+
+
+export async function getCoverLetter(id) {
+    const { userId } = await auth()
+    if (!userId) throw new Error("Unauthorised")
+
+    const user = await CheckUser()
+    if (!user) throw new Error("User Not Found")
+
+    return await db.coverLetter.findUnique({
+        where: {
+            id,
+            userId: user.id,
+        },
+    })
+}
+
+
+export async function deleteCoverLetter(id) {
+    const { userId } = await auth()
+    if (!userId) throw new Error("Unauthorised")
+
+    const user = await CheckUser()
+    if (!user) throw new Error("User Not Found")
+
+    return await db.coverLetter.delete({
+        where: {
+            id,
+            userId: user.id,
+        },
+    })
+}
